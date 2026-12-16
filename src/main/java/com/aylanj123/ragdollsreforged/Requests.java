@@ -1,0 +1,166 @@
+package com.aylanj123.ragdollsreforged;
+
+import com.aylanj123.ragdollsreforged.mixin.RequestMixin;
+import com.mojang.logging.LogUtils;
+import dev.leo.sableplayerragdoll.mob.MobRagdollAssembly;
+import dev.leo.sableplayerragdoll.mob.network.MobRagdollLaunchRequestPacket;
+import dev.leo.sableplayerragdoll.mob.network.MobRagdollSpawnPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+public final class Requests {
+    private static final Map<UUID, Requests> waiting = new LinkedHashMap<>();
+    private final MobBudget.Slot slot;
+    private final int requested;
+    private ServerPlayer viewer;
+    private boolean retried;
+    private MobRagdollSpawnPacket model;
+    private Consumer<MobRagdollSpawnPacket> assemble;
+    private static int skipped, simplified;
+
+    public static int defaultLifetime() {
+        return Limits.lifetime.get();
+    }
+
+    private Requests(MobBudget.Slot slot, ServerPlayer player) {
+        this.slot = slot;
+        viewer = player;
+        requested = slot.level().getServer().getTickCount();
+    }
+
+    private static ServerPlayer closest(ServerLevel level, LivingEntity mob, ServerPlayer exclude) {
+        ServerPlayer closest = null;
+        for (ServerPlayer player : level.getChunkSource().chunkMap.getPlayersWatching(mob)) {
+            if (player == exclude || player.hasDisconnected()) continue;
+            if (closest == null || player.distanceToSqr(mob) < closest.distanceToSqr(mob)) closest = player;
+        }
+        return closest;
+    }
+
+    public static boolean reserve(ServerLevel level, LivingEntity mob) {
+        if (waiting.size() >= Limits.global.pending.get() || waiting.containsKey(mob.getUUID())) return false;
+        ServerPlayer player = closest(level, mob, null);
+        if (player == null) return false;
+        UUID owner = MobBudget.owner(mob, player);
+        MobBudget.Slot slot = new MobBudget.Slot(mob, owner);
+        if (!MobBudget.accepts(slot, () -> waiting.values().stream().map(job -> job.slot).iterator())) {
+            skipped++;
+            return false;
+        }
+        waiting.put(mob.getUUID(), new Requests(slot, player));
+        MobBudget.accepted(owner);
+        return true;
+    }
+
+    public static void send(UUID id, MobRagdollLaunchRequestPacket packet) {
+        Requests request = waiting.get(id);
+        if (request != null) PacketDistributor.sendToPlayer(request.viewer, packet);
+    }
+
+    public static void receive(ServerPlayer player, MobRagdollSpawnPacket packet, Consumer<MobRagdollSpawnPacket> apply) {
+        if (!(player.serverLevel().getEntity(packet.entityId()) instanceof LivingEntity mob)) return;
+        Requests request = waiting.get(mob.getUUID());
+        if (request == null || request.viewer != player || request.slot.level() != player.serverLevel()
+                || request.model != null || !MobRagdollAssembly.hasPendingLaunch(mob.getUUID())) return;
+        if (!Models.valid(mob, packet)) {
+            skipped++;
+            return;
+        }
+        request.model = packet;
+        request.assemble = apply;
+        request.process(mob);
+    }
+
+    private void process(LivingEntity mob) {
+        MobBudget.refresh(slot.level());
+        if (model.parts().size() > MobBudget.maxParts()) {
+            if (!Limits.simplify.get()) {
+                cancel(mob.getUUID());
+                return;
+            }
+            model = Models.simplify(model, MobBudget.maxParts());
+            simplified++;
+        }
+        if (!MobBudget.fits(slot, model.parts().size())) return;
+        try {
+            assemble.accept(model);
+        } finally {
+            cancel(mob.getUUID());
+        }
+    }
+
+    private static void cancel(UUID id) {
+        waiting.remove(id);
+        RequestMixin.pending().remove(id);
+        RequestMixin.bodyYaw().remove(id);
+    }
+
+    public static boolean start(ServerLevel level, LivingEntity mob, int parts, UUID session) {
+        Requests job = waiting.get(mob.getUUID());
+        MobBudget.Slot slot;
+        if (job != null) {
+            slot = job.slot;
+            if (level != slot.level()) return false;
+        } else {
+            // Add-ons can supply a model directly without asking a client.
+            ServerPlayer player = closest(level, mob, null);
+            if (player == null) return false;
+            slot = new MobBudget.Slot(mob, MobBudget.owner(mob, player));
+            if (!MobBudget.accepts(slot, () -> waiting.values().stream().map(entry -> entry.slot).iterator())) return false;
+        }
+        MobBudget.refresh(level);
+        if (!MobBudget.fits(slot, parts)) return false;
+        MobBudget.start(session, slot, parts);
+        return true;
+    }
+
+    public static void tick(ServerLevel level) {
+        MobBudget.refresh(level);
+        int tick = level.getServer().getTickCount();
+        if (level == level.getServer().overworld() && tick % 1200 == 0) {
+            if (Limits.debug.get() && (skipped != 0 || simplified != 0))
+                LogUtils.getLogger().info("Mob ragdolls skipped {}, simplified {}", skipped, simplified);
+            skipped = simplified = 0;
+        }
+        if (waiting.isEmpty()) return;
+        int timeout = Limits.timeout.get();
+        // Applying a model may trigger another launch during assembly.
+        for (UUID id : new ArrayList<>(waiting.keySet())) {
+            Requests request = waiting.get(id);
+            if (request == null || request.slot.level() != level) continue;
+            int age = tick - request.requested;
+            if (age >= timeout || !MobRagdollAssembly.hasPendingLaunch(id)
+                    || !(level.getEntity(id) instanceof LivingEntity mob)) {
+                cancel(id);
+                skipped++;
+                continue;
+            }
+            boolean gone = request.viewer.hasDisconnected() || request.viewer.level() != level;
+            if (request.model != null && !gone && request.model.entityId() == mob.getId()) {
+                request.process(mob);
+            } else if (!request.retried && (gone || age >= timeout / 2)) {
+                request.retried = true;
+                ServerPlayer next = closest(level, mob, request.viewer);
+                if (next == null) continue;
+                request.viewer = next;
+                request.model = null;
+                request.assemble = null;
+                send(id, new MobRagdollLaunchRequestPacket(mob.getId(), !mob.isAlive()));
+            }
+        }
+    }
+
+    public static void reset() {
+        waiting.clear();
+        MobBudget.clear();
+        skipped = simplified = 0;
+    }
+}
