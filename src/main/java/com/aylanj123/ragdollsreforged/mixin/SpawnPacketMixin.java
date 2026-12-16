@@ -7,15 +7,18 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
 import dev.leo.sableplayerragdoll.mob.network.MobRagdollSpawnPacket;
+import io.netty.handler.codec.CodecException;
 import io.netty.handler.codec.DecoderException;
+import io.netty.handler.codec.EncoderException;
+import net.minecraft.nbt.NbtException;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
@@ -62,7 +65,7 @@ public abstract class SpawnPacketMixin {
         try {
             MobRagdollSpawnPacket packet = original.call(buffer);
             if (!buffer.isReadable()) return packet;
-        } catch (IndexOutOfBoundsException | DecoderException | IllegalArgumentException ignored) {
+        } catch (IndexOutOfBoundsException | CodecException | NbtException | IllegalArgumentException ignored) {
             // A bad body part invalidates this model. Leave the mob available for another client's reply.
         }
         buffer.skipBytes(buffer.readableBytes());
@@ -73,11 +76,17 @@ public abstract class SpawnPacketMixin {
     private static void writeModel(RegistryFriendlyByteBuf buffer, MobRagdollSpawnPacket packet, Operation<Void> original) {
         int start = buffer.writerIndex();
         MobRagdollSpawnPacket bounded = Models.prepare(packet);
-        original.call(buffer, bounded);
-        if (buffer.writerIndex() - start <= 32000) return;
-        // An unusually detailed skin or variant can still exceed the serverbound size limit.
-        buffer.writerIndex(start);
-        original.call(buffer, Models.simplify(bounded, 6));
+        try {
+            original.call(buffer, bounded);
+            if (buffer.writerIndex() - start <= 32000) return;
+            // An unusually detailed skin or variant can still exceed the serverbound size limit.
+            buffer.writerIndex(start);
+            original.call(buffer, Models.simplify(bounded, 6));
+        } catch (EncoderException | NbtException ignored) {
+            // A custom part name or variant can also exceed an individual field limit.
+            buffer.writerIndex(start);
+            original.call(buffer, SKIPPED_RAGDOLL);
+        }
     }
 
     // This callback runs on the game thread after NeoForge schedules the packet.
