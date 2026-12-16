@@ -1,0 +1,39 @@
+import java.security.MessageDigest
+
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+group = 'com.aylanj123'
+version = '0.8.1.1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+neoForge {
+    version = '21.1.268'
+    mods {
+        sable_player_ragdoll { sourceSet(sourceSets.main) }
+    }
+}
+
+// The public source branch predates the published API. Keep the exact Apache release as the base.
+def inputsDir = providers.gradleProperty('upstreamDir').getOrElse('../.ragdoll-qa/upstream')
+def upstream = file(new File(inputsDir, 'sable_player_ragdoll-1.21.1-0.8.1.jar'))
+def modsDir = providers.gradleProperty('modsDir').getOrElse(
+        new File(System.getProperty('user.home'), 'curseforge/minecraft/Instances/CooperativeStarvation/mods').path)
+def digest = MessageDigest.getInstance('SHA-256').digest(upstream.bytes).encodeHex().toString()
+if (!digest.equalsIgnoreCase('52231DE8CF20713040E948EC41C0813D8B1EAB2E7EC327C1FF5DA8BDC3BA33FD')) {
+    throw new GradleException("Unexpected upstream file $upstream")
+}
+
+dependencies {
+    compileOnly files(upstream, new File(modsDir, 'sable-neoforge-1.21.1-2.0.6.jar'))
+}
+
+jar {
+    from(zipTree(upstream)) {
+        exclude 'META-INF/MANIFEST.MF', 'META-INF/neoforge.mods.toml', 'META-INF/LICENSE', 'META-INF/NOTICE', 'sable_player_ragdoll_icon.png'
+    }
+    manifest.attributes('Implementation-Title': 'Sable Ragdolls Reforged', 'Implementation-Version': project.version)
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

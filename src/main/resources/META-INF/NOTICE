@@ -1,0 +1,17 @@
+Sable Ragdolls
+Copyright 2026 Leonardoinc22
+
+This product includes software developed by Leonardoinc22 and contributors.
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file for the
+full license text.
+
+Minecraft, NeoForge, Sable, and any other referenced projects remain the
+property of their respective owners. This project is not affiliated with or
+endorsed by those owners unless explicitly stated elsewhere.
+
+Sable Ragdolls Reforged
+Changes by AylanJ123, 2026. Based on Sable Ragdolls 0.8.1 by Leonardoinc22.
+https://modrinth.com/mod/sable-ragdolls/version/7VQ9pGev
+Modified packaging and metadata. Added model validation, request routing and mob physics limits.
+This is an independent fork.

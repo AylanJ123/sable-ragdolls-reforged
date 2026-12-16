@@ -1,0 +1,55 @@
+# AylanJ123 changed the release metadata, dependencies and mixin configuration.
+modLoader="javafml"
+loaderVersion="[4,)"
+license="Apache-2.0"
+
+[[mods]]
+modId="sable_player_ragdoll"
+version="0.8.1.1"
+displayName="Sable Ragdolls Reforged"
+authors="Leonardoinc22, AylanJ123"
+description="Shares the cost of mob physics between players and limits the work a crowded area can generate."
+
+[[mixins]]
+config="sable_player_ragdoll.mixins.json"
+
+[[mixins]]
+config="sable_player_ragdoll.neoforge.mixins.json"
+
+[[mixins]]
+config="sable-ragdolls-reforged.mixins.json"
+
+[[dependencies.sable_player_ragdoll]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.sable_player_ragdoll]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.268,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.sable_player_ragdoll]]
+modId="sable"
+type="required"
+versionRange="[2.0.6,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.sable_player_ragdoll]]
+modId="jade"
+type="optional"
+versionRange="[15,)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.sable_player_ragdoll]]
+modId="sable_ragdoll_fixes"
+type="incompatible"
+versionRange="[0,)"
+ordering="NONE"
+side="SERVER"

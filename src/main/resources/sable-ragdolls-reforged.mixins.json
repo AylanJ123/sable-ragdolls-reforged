@@ -1,0 +1,16 @@
+{
+    "required": true,
+    "package": "com.aylanj123.ragdollsreforged.mixin",
+    "compatibilityLevel": "JAVA_21",
+    "mixins": [
+        "ConfigMixin",
+        "EntityAccess",
+        "RecoveryMixin",
+        "AssemblyMixin",
+        "SpawnPacketMixin",
+        "RequestMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}
