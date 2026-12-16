@@ -12,7 +12,8 @@ public final class Limits {
     final ModConfigSpec.IntValue active, nearby, starts, parts, explosion, pending;
 
     private Limits(String section, int scale) {
-        builder.push(section);
+        builder.comment(scale == 1 ? "Charged to the player responsible, or the nearest observer if unknown."
+                : "Shared across all players and dimensions. Set independently of per-player limits.").push(section);
         active = limit("activeMobs", 12 * scale, "Simultaneous mob ragdolls. Players use a separate system.");
         nearby = limit("nearbyMobs", 15 * scale, "Active and requested mobs within one chunk of the new request, including diagonals.");
         starts = limit("startsPerTick", 6 * scale, "New bodies per server tick. Extra replies wait for the next tick.");
@@ -26,8 +27,8 @@ public final class Limits {
         return builder.comment(comment).defineInRange(key, value, 1, 65536);
     }
 
-    static final ModConfigSpec.IntValue timeout = builder.comment("Ticks to wait for a model. Halfway through, ask one other viewer if available.")
-            .defineInRange("modelTimeoutTicks", 40, 4, 200);
+    static final ModConfigSpec.IntValue timeout = builder.comment("Wait up to 40 ticks (2 seconds) for a model. Ask one other viewer halfway through.")
+            .defineInRange("modelTimeoutTicks", 40, 4, 40);
     static final ModConfigSpec.IntValue slowTick = builder.comment("Halve new work above this average tick length in milliseconds. Zero disables throttling.")
             .defineInRange("slowTickMillis", 65, 0, 1000);
     static final ModConfigSpec.IntValue lifetime = builder.comment("Lifetime in ticks for decorative mobs requested without a duration. Zero keeps them permanent.")

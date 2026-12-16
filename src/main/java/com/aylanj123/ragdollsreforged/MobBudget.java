@@ -69,12 +69,19 @@ public final class MobBudget {
 
     static UUID owner(LivingEntity entity, ServerPlayer viewer) {
         if (cause != null) return cause;
+        if (explosion != null) return viewer.getUUID();
         if (entity.getLastDamageSource() != null && entity.getLastDamageSource().getEntity() instanceof ServerPlayer attacker)
             return attacker.getUUID();
         return viewer.getUUID();
     }
 
-    static boolean accepts(Slot slot, Iterable<Slot> waiting) {
+    public static boolean explosionFull() {
+        return active.size() >= Limits.global.active.get() || explosion != null
+                && (explosion.total >= Limits.global.explosion.get()
+                || cause != null && explosion.hits.getOrDefault(cause, 0) >= Limits.player.explosion.get());
+    }
+
+    static boolean accepts(Slot slot, Iterable<Requests> waiting) {
         if (explosion != null && (explosion.total >= Limits.global.explosion.get()
                 || explosion.hits.getOrDefault(slot.player, 0) >= Limits.player.explosion.get())) return false;
         if (active.size() >= Limits.global.active.get()) return false;
@@ -87,7 +94,8 @@ public final class MobBudget {
                 if (same) personalArea++;
             }
         }
-        for (Slot other : waiting) {
+        for (Requests request : waiting) {
+            Slot other = request.slot;
             boolean same = slot.player.equals(other.player);
             if (same && ++requests >= Limits.player.pending.get()) return false;
             if (slot.nearby(other)) {
@@ -123,6 +131,7 @@ public final class MobBudget {
     }
 
     static boolean fits(Slot slot, int cost) {
+        if (cost < 1 || cost > maxParts()) return false;
         if (active.size() >= Limits.global.active.get() || !server.fits(Limits.global, cost)) return false;
         Work work = players.get(slot.player);
         if (work != null && !work.fits(Limits.player, cost)) return false;

@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 
 public final class Requests {
     private static final Map<UUID, Requests> waiting = new LinkedHashMap<>();
-    private final MobBudget.Slot slot;
+    final MobBudget.Slot slot;
     private final int requested;
     private ServerPlayer viewer;
     private boolean retried;
@@ -46,12 +46,16 @@ public final class Requests {
     }
 
     public static boolean reserve(ServerLevel level, LivingEntity mob) {
-        if (waiting.size() >= Limits.global.pending.get() || waiting.containsKey(mob.getUUID())) return false;
+        if (waiting.containsKey(mob.getUUID())) return false;
+        if (waiting.size() >= Limits.global.pending.get() || MobBudget.explosionFull()) {
+            skipped++;
+            return false;
+        }
         ServerPlayer player = closest(level, mob, null);
         if (player == null) return false;
         UUID owner = MobBudget.owner(mob, player);
         MobBudget.Slot slot = new MobBudget.Slot(mob, owner);
-        if (!MobBudget.accepts(slot, () -> waiting.values().stream().map(job -> job.slot).iterator())) {
+        if (!MobBudget.accepts(slot, waiting.values())) {
             skipped++;
             return false;
         }
@@ -114,10 +118,11 @@ public final class Requests {
             ServerPlayer player = closest(level, mob, null);
             if (player == null) return false;
             slot = new MobBudget.Slot(mob, MobBudget.owner(mob, player));
-            if (!MobBudget.accepts(slot, () -> waiting.values().stream().map(entry -> entry.slot).iterator())) return false;
+            if (!MobBudget.accepts(slot, waiting.values())) return false;
         }
         MobBudget.refresh(level);
         if (!MobBudget.fits(slot, parts)) return false;
+        if (job == null) MobBudget.accepted(slot.player());
         MobBudget.start(session, slot, parts);
         return true;
     }
