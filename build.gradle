@@ -25,8 +25,11 @@ if (!digest.equalsIgnoreCase('52231DE8CF20713040E948EC41C0813D8B1EAB2E7EC327C1FF
     throw new GradleException("Unexpected upstream file $upstream")
 }
 
+def sable = new File(modsDir, 'sable-neoforge-1.21.1-2.0.6.jar')
 dependencies {
-    compileOnly files(upstream, new File(modsDir, 'sable-neoforge-1.21.1-2.0.6.jar'))
+    compileOnly files(upstream, sable)
+    // Sable already ships the coordinate transforms used by its renderer.
+    compileOnly files(zipTree(sable).matching { include 'META-INF/jarjar/sable-companion-common-*.jar' })
 }
 
 jar {

@@ -10,6 +10,11 @@
         "SpawnPacketMixin",
         "RequestMixin"
     ],
+    "client": [
+        "PlayerRendererAccess",
+        "PlayerAppearanceMixin",
+        "RagdollPartRendererMixin"
+    ],
     "injectors": {
         "defaultRequire": 1
     }

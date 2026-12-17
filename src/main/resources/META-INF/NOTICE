@@ -14,4 +14,5 @@ Sable Ragdolls Reforged
 Changes by AylanJ123, 2026. Based on Sable Ragdolls 0.8.1 by Leonardoinc22.
 https://modrinth.com/mod/sable-ragdolls/version/7VQ9pGev
 Modified packaging and metadata. Added model validation, request routing and mob physics limits.
+Updated live player ragdolls to use the player's rendered appearance and proportions.
 This is an independent fork.
