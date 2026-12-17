@@ -21,6 +21,7 @@ public final class Requests {
     final MobBudget.Slot slot;
     boolean corpse;
     private final int requested;
+    private final long sentAt = System.nanoTime();
     private ServerPlayer viewer;
     private boolean retried;
     private MobRagdollSpawnPacket model;
@@ -38,6 +39,12 @@ public final class Requests {
         requested = slot.level().getServer().getTickCount();
     }
 
+    private boolean expired() {
+        int timeout = Limits.timeout.get();
+        return slot.level().getServer().getTickCount() - requested >= timeout
+                || System.nanoTime() - sentAt >= timeout * 50_000_000L;
+    }
+
     private static ServerPlayer closest(ServerLevel level, LivingEntity mob, ServerPlayer exclude) {
         ServerPlayer closest = null;
         for (ServerPlayer player : level.getChunkSource().chunkMap.getPlayersWatching(mob)) {
@@ -49,8 +56,9 @@ public final class Requests {
 
     public static boolean reserve(ServerLevel level, LivingEntity mob) {
         if (waiting.containsKey(mob.getUUID())) return false;
+        MobBudget.refresh(level);
         boolean corpse = mob.isDeadOrDying();
-        if (waiting.size() >= Limits.global.pending.get() || (!corpse && MobBudget.explosionFull())) {
+        if (MobBudget.overloaded() || waiting.size() >= Limits.global.pending.get() || (!corpse && MobBudget.explosionFull())) {
             skipped++;
             return false;
         }
@@ -77,6 +85,11 @@ public final class Requests {
         Requests request = waiting.get(mob.getUUID());
         if (request == null || request.viewer != player || request.slot.level() != player.serverLevel()
                 || request.model != null || !MobRagdollAssembly.hasPendingLaunch(mob.getUUID())) return;
+        if (request.expired()) {
+            cancel(mob.getUUID());
+            skipped++;
+            return;
+        }
         if (!Models.valid(mob, packet)) {
             skipped++;
             return;
@@ -89,6 +102,11 @@ public final class Requests {
 
     private void process(LivingEntity mob) {
         MobBudget.refresh(slot.level());
+        if (expired() || MobBudget.overloaded()) {
+            cancel(mob.getUUID());
+            skipped++;
+            return;
+        }
         if (model.parts().size() > MobBudget.maxParts()) {
             if (!Limits.simplify.get()) {
                 cancel(mob.getUUID());
@@ -116,8 +134,8 @@ public final class Requests {
         Requests job = waiting.get(mob.getUUID());
         MobBudget.Slot slot;
         if (job != null) {
-            slot = job.slot;
-            if (level != slot.level()) return false;
+            if (level != job.slot.level() || job.expired()) return false;
+            slot = new MobBudget.Slot(mob, job.slot.player());
         } else {
             // Add-ons can supply a model directly without asking a client.
             ServerPlayer player = closest(level, mob, null);
@@ -134,6 +152,7 @@ public final class Requests {
 
     public static void tick(ServerLevel level) {
         MobBudget.refresh(level);
+        MobBudget.recover(level);
         int tick = level.getServer().getTickCount();
         if (level == level.getServer().overworld() && tick % 1200 == 0) {
             if (Limits.debug.get() && (skipped != 0 || simplified != 0))
@@ -148,7 +167,7 @@ public final class Requests {
             Requests request = waiting.get(id);
             if (request == null || request.slot.level() != level) continue;
             int age = tick - request.requested;
-            if (age >= timeout || !MobRagdollAssembly.hasPendingLaunch(id)
+            if (request.expired() || MobBudget.overloaded() || !MobRagdollAssembly.hasPendingLaunch(id)
                     || !(level.getEntity(id) instanceof LivingEntity mob)) {
                 cancel(id);
                 skipped++;

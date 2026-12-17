@@ -2,6 +2,7 @@ package com.aylanj123.ragdollsreforged.mixin;
 
 import com.aylanj123.ragdollsreforged.MobBudget;
 import com.aylanj123.ragdollsreforged.Requests;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
@@ -72,6 +73,14 @@ public abstract class AssemblyMixin {
     private static void release(ServerLevel level, UUID session, UUID source, MobRagdollEndEvent.Reason reason,
                                 boolean discard, CallbackInfo callback) {
         MobBudget.release(session);
+    }
+
+    // The live physics session doesn't survive a reload. Use Sable's own expired-source
+    // branch so the mob gets its saved AI, visibility and collision flags back.
+    @ModifyExpressionValue(method = "hideLoadedRagdollSource", at = @At(value = "INVOKE",
+            target = "Ldev/leo/sableplayerragdoll/mob/MobRagdollSourceRecovery;active(Lnet/minecraft/world/entity/LivingEntity;)Z"))
+    private static boolean resumeSession(boolean active, ServerLevel level, LivingEntity mob, boolean fromDisk) {
+        return active && (!fromDisk || !mob.isAlive());
     }
 
     @Inject(method = "tickActiveRagdolls", at = @At("HEAD"))

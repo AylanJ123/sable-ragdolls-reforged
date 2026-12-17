@@ -30,9 +30,13 @@ public final class Limits {
 
     public static final ModConfigSpec.DoubleValue damageChance = builder.comment("Ragdoll Reactions chance after a qualifying mob hit. Zero disables it, 1 always triggers.")
             .defineInRange("mobDamageChance", 0.3, 0.0, 1.0);
-    static final ModConfigSpec.IntValue timeout = builder.comment("Wait up to 40 ticks (2 seconds) for a model. Ask one other viewer halfway through.")
+    static final ModConfigSpec.IntValue packed = builder.comment("Living ragdolls and requests within six blocks, shared by everyone. Other mobs keep normal knockback.")
+            .defineInRange("packedMobs", 3, 1, 256);
+    static final ModConfigSpec.IntValue recovery = builder.comment("Stand living mobs back up after this many ticks or the equivalent real time, whichever comes first.")
+            .defineInRange("maxLivingTicks", 100, 20, 12000);
+    static final ModConfigSpec.IntValue timeout = builder.comment("Wait for a model in ticks or the equivalent real time, whichever comes first. Ask another viewer halfway through.")
             .defineInRange("modelTimeoutTicks", 40, 4, 40);
-    static final ModConfigSpec.IntValue slowTick = builder.comment("Halve new work above this average tick length in milliseconds. Zero disables throttling.")
+    static final ModConfigSpec.IntValue slowTick = builder.comment("Halve new work above this average tick length in milliseconds. Skip new bodies above twice this value. Zero disables throttling.")
             .defineInRange("slowTickMillis", 65, 0, 1000);
     static final ModConfigSpec.IntValue lifetime = builder.comment("Lifetime in ticks for decorative mobs requested without a duration. Zero keeps them permanent.")
             .defineInRange("defaultMoblessLifetime", 1200, 0, 72000);
