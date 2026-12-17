@@ -6,6 +6,7 @@
         "ConfigMixin",
         "EntityAccess",
         "RecoveryMixin",
+        "CorpseRegistryMixin",
         "AssemblyMixin",
         "SpawnPacketMixin",
         "RequestMixin"

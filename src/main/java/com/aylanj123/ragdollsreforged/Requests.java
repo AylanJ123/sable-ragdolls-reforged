@@ -19,6 +19,7 @@ import java.util.function.Consumer;
 public final class Requests {
     private static final Map<UUID, Requests> waiting = new LinkedHashMap<>();
     final MobBudget.Slot slot;
+    boolean corpse;
     private final int requested;
     private ServerPlayer viewer;
     private boolean retried;
@@ -30,8 +31,9 @@ public final class Requests {
         return Limits.lifetime.get();
     }
 
-    private Requests(MobBudget.Slot slot, ServerPlayer player) {
+    private Requests(MobBudget.Slot slot, ServerPlayer player, boolean corpse) {
         this.slot = slot;
+        this.corpse = corpse;
         viewer = player;
         requested = slot.level().getServer().getTickCount();
     }
@@ -47,7 +49,8 @@ public final class Requests {
 
     public static boolean reserve(ServerLevel level, LivingEntity mob) {
         if (waiting.containsKey(mob.getUUID())) return false;
-        if (waiting.size() >= Limits.global.pending.get() || MobBudget.explosionFull()) {
+        boolean corpse = mob.isDeadOrDying();
+        if (waiting.size() >= Limits.global.pending.get() || (!corpse && MobBudget.explosionFull())) {
             skipped++;
             return false;
         }
@@ -55,11 +58,11 @@ public final class Requests {
         if (player == null) return false;
         UUID owner = MobBudget.owner(mob, player);
         MobBudget.Slot slot = new MobBudget.Slot(mob, owner);
-        if (!MobBudget.accepts(slot, waiting.values())) {
+        if (!MobBudget.accepts(slot, corpse, waiting.values())) {
             skipped++;
             return false;
         }
-        waiting.put(mob.getUUID(), new Requests(slot, player));
+        waiting.put(mob.getUUID(), new Requests(slot, player, corpse));
         MobBudget.accepted(owner);
         return true;
     }
@@ -80,7 +83,8 @@ public final class Requests {
         }
         request.model = packet;
         request.assemble = apply;
-        request.process(mob);
+        request.corpse = mob.isDeadOrDying();
+        if (!request.corpse) request.process(mob);
     }
 
     private void process(LivingEntity mob) {
@@ -93,7 +97,7 @@ public final class Requests {
             model = Models.simplify(model, MobBudget.maxParts());
             simplified++;
         }
-        if (!MobBudget.fits(slot, model.parts().size())) return;
+        if (!MobBudget.fits(slot, model.parts().size(), corpse)) return;
         try {
             assemble.accept(model);
         } finally {
@@ -108,6 +112,7 @@ public final class Requests {
     }
 
     public static boolean start(ServerLevel level, LivingEntity mob, int parts, UUID session) {
+        boolean corpse = mob.isDeadOrDying();
         Requests job = waiting.get(mob.getUUID());
         MobBudget.Slot slot;
         if (job != null) {
@@ -118,12 +123,12 @@ public final class Requests {
             ServerPlayer player = closest(level, mob, null);
             if (player == null) return false;
             slot = new MobBudget.Slot(mob, MobBudget.owner(mob, player));
-            if (!MobBudget.accepts(slot, waiting.values())) return false;
+            if (!MobBudget.accepts(slot, corpse, waiting.values())) return false;
         }
         MobBudget.refresh(level);
-        if (!MobBudget.fits(slot, parts)) return false;
+        if (!MobBudget.fits(slot, parts, corpse)) return false;
         if (job == null) MobBudget.accepted(slot.player());
-        MobBudget.start(session, slot, parts);
+        MobBudget.start(session, slot, parts, corpse);
         return true;
     }
 
@@ -137,6 +142,7 @@ public final class Requests {
         }
         if (waiting.isEmpty()) return;
         int timeout = Limits.timeout.get();
+        var deaths = new ArrayList<LivingEntity>();
         // Applying a model may trigger another launch during assembly.
         for (UUID id : new ArrayList<>(waiting.keySet())) {
             Requests request = waiting.get(id);
@@ -148,9 +154,11 @@ public final class Requests {
                 skipped++;
                 continue;
             }
+            request.corpse = mob.isDeadOrDying();
             boolean gone = request.viewer.hasDisconnected() || request.viewer.level() != level;
             if (request.model != null && !gone && request.model.entityId() == mob.getId()) {
-                request.process(mob);
+                if (request.corpse) deaths.add(mob);
+                else request.process(mob);
             } else if (!request.retried && (gone || age >= timeout / 2)) {
                 request.retried = true;
                 ServerPlayer next = closest(level, mob, request.viewer);
@@ -160,6 +168,12 @@ public final class Requests {
                 request.assemble = null;
                 send(id, new MobRagdollLaunchRequestPacket(mob.getId(), !mob.isAlive()));
             }
+        }
+        // Only spend the remaining part and start budgets on bodies after live reactions.
+        for (LivingEntity mob : deaths) {
+            Requests request = waiting.get(mob.getUUID());
+            if (request != null && !mob.isRemoved() && MobRagdollAssembly.hasPendingLaunch(mob.getUUID()))
+                request.process(mob);
         }
     }
 

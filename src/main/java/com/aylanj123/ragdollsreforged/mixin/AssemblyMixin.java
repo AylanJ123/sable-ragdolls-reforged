@@ -2,15 +2,24 @@ package com.aylanj123.ragdollsreforged.mixin;
 
 import com.aylanj123.ragdollsreforged.MobBudget;
 import com.aylanj123.ragdollsreforged.Requests;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import dev.leo.sableplayerragdoll.api.RagdollWailingOptions;
 import dev.leo.sableplayerragdoll.mob.MobRagdollAssembly;
+import dev.leo.sableplayerragdoll.mob.MobRagdollSourceRecovery;
 import dev.leo.sableplayerragdoll.mob.api.MobRagdollEndEvent;
 import dev.leo.sableplayerragdoll.mob.api.MobRagdollLaunchOptions;
+import dev.leo.sableplayerragdoll.mob.block.MobPartRole;
+import dev.leo.sableplayerragdoll.mob.block.entity.MobRagdollPartBlockEntity;
 import dev.leo.sableplayerragdoll.mob.network.MobRagdollLaunchRequestPacket;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -42,6 +51,21 @@ public abstract class AssemblyMixin {
     private static void start(ServerLevel level, LivingEntity mob, List<?> parts, Vec3 linear, Vec3 angular,
                               int ticks, int corpseTicks, boolean detach, RagdollWailingOptions wailing, UUID session, CallbackInfo callback) {
         if (!Requests.start(level, mob, parts.size(), session)) callback.cancel();
+    }
+
+    // Reuse Sable's pass over the parts. The torso keeps moving after the cow dies.
+    @WrapOperation(method = "retainCorpse", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/block/entity/BlockEntity;setChanged()V"))
+    private static void rememberAnchor(BlockEntity block, Operation<Void> original, @Share("anchor") LocalRef<BlockPos> anchor) {
+        if (block instanceof MobRagdollPartBlockEntity part && part.renderAnchor()
+                && (anchor.get() == null || part.role() == MobPartRole.TORSO)) anchor.set(part.getBlockPos());
+        original.call(block);
+    }
+
+    @Inject(method = "retainCorpse", at = @At(value = "INVOKE",
+            target = "Ldev/leo/sableplayerragdoll/mob/MobRagdollSourceRecovery;clear(Lnet/minecraft/world/entity/LivingEntity;)V"))
+    private static void retain(ServerLevel level, LivingEntity mob, CallbackInfo callback, @Share("anchor") LocalRef<BlockPos> anchor) {
+        MobBudget.retainCorpse(MobRagdollSourceRecovery.session(mob), mob, anchor.get());
     }
 
     @Inject(method = "terminate", at = @At("RETURN"))

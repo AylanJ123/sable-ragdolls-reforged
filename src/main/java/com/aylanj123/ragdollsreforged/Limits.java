@@ -9,17 +9,18 @@ public final class Limits {
     static final Limits player = new Limits("perPlayer", 1);
     static final Limits global = new Limits("global", 16);
 
-    final ModConfigSpec.IntValue active, nearby, starts, parts, explosion, pending;
+    final ModConfigSpec.IntValue active, corpses, nearby, starts, parts, explosion, pending;
 
     private Limits(String section, int scale) {
         builder.comment(scale == 1 ? "Charged to the player responsible, or the nearest observer if unknown."
                 : "Shared across all players and dimensions. Set independently of per-player limits.").push(section);
-        active = limit("activeMobs", 12 * scale, "Simultaneous mob ragdolls. Players use a separate system.");
-        nearby = limit("nearbyMobs", 15 * scale, "Active and requested mobs within one chunk of the new request, including diagonals.");
+        active = limit("activeMobs", 16 * scale, "Simultaneous living mob ragdolls. Players and corpses have separate limits.");
+        corpses = limit("corpses", 6 * scale, "Keep this many corpses. Remove distant bodies first, then older ones.");
+        nearby = limit("nearbyMobs", 20 * scale, "Living mobs active or requested within one chunk, including diagonals.");
         starts = limit("startsPerTick", 6 * scale, "New bodies per server tick. Extra replies wait for the next tick.");
-        parts = limit("partsPerTick", 48 * scale, "Physics parts assembled per tick. Large models can use simplified geometry.");
+        parts = limit("partsPerTick", 64 * scale, "Physics parts assembled per tick. Large models can use simplified geometry.");
         explosion = limit("mobsPerExplosion", 12 * scale, "Additional mobs still take normal damage and knockback.");
-        pending = limit("pendingRequests", 48 * scale, "Maximum number waiting for a model or a free tick.");
+        pending = limit("pendingRequests", 64 * scale, "Maximum number waiting for a model or a free tick.");
         builder.pop();
     }
 
@@ -27,6 +28,8 @@ public final class Limits {
         return builder.comment(comment).defineInRange(key, value, 1, 65536);
     }
 
+    public static final ModConfigSpec.DoubleValue damageChance = builder.comment("Ragdoll Reactions chance after a qualifying mob hit. Zero disables it, 1 always triggers.")
+            .defineInRange("mobDamageChance", 0.3, 0.0, 1.0);
     static final ModConfigSpec.IntValue timeout = builder.comment("Wait up to 40 ticks (2 seconds) for a model. Ask one other viewer halfway through.")
             .defineInRange("modelTimeoutTicks", 40, 4, 40);
     static final ModConfigSpec.IntValue slowTick = builder.comment("Halve new work above this average tick length in milliseconds. Zero disables throttling.")

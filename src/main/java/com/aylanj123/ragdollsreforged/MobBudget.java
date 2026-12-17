@@ -1,5 +1,6 @@
 package com.aylanj123.ragdollsreforged;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,6 +22,7 @@ public final class MobBudget {
     }
 
     private static final Map<UUID, Slot> active = new HashMap<>();
+    private static final Map<UUID, Slot> assemblingCorpses = new HashMap<>();
     private static final Map<UUID, Work> players = new HashMap<>();
     private static final Work server = new Work();
     private static int tick;
@@ -81,24 +83,31 @@ public final class MobBudget {
                 || cause != null && explosion.hits.getOrDefault(cause, 0) >= Limits.player.explosion.get());
     }
 
-    static boolean accepts(Slot slot, Iterable<Requests> waiting) {
+    static boolean accepts(Slot slot, boolean corpse, Iterable<Requests> waiting) {
         if (explosion != null && (explosion.total >= Limits.global.explosion.get()
                 || explosion.hits.getOrDefault(slot.player, 0) >= Limits.player.explosion.get())) return false;
-        if (active.size() >= Limits.global.active.get()) return false;
         int own = 0, area = 0, personalArea = 0, requests = 0;
-        for (Slot other : active.values()) {
-            boolean same = slot.player.equals(other.player);
-            if (same && ++own >= Limits.player.active.get()) return false;
-            if (slot.nearby(other)) {
-                area++;
-                if (same) personalArea++;
+        if (!corpse) {
+            if (active.size() >= Limits.global.active.get()) return false;
+            for (Slot other : active.values()) {
+                boolean same = slot.player.equals(other.player);
+                if (same && ++own >= Limits.player.active.get()) return false;
+                if (slot.nearby(other)) {
+                    area++;
+                    if (same) personalArea++;
+                }
             }
         }
+        int deaths = 0, personalDeaths = 0;
         for (Requests request : waiting) {
             Slot other = request.slot;
             boolean same = slot.player.equals(other.player);
             if (same && ++requests >= Limits.player.pending.get()) return false;
-            if (slot.nearby(other)) {
+            // A mass kill should never queue a whole herd just to replace the same six bodies.
+            if (request.corpse) {
+                if (corpse && ++deaths >= Limits.global.corpses.get()) return false;
+                if (corpse && same && ++personalDeaths >= Limits.player.corpses.get()) return false;
+            } else if (!corpse && slot.nearby(other)) {
                 area++;
                 if (same) personalArea++;
             }
@@ -130,11 +139,13 @@ public final class MobBudget {
         return scaled(Math.min(Limits.player.parts.get(), Limits.global.parts.get()));
     }
 
-    static boolean fits(Slot slot, int cost) {
+    static boolean fits(Slot slot, int cost, boolean corpse) {
         if (cost < 1 || cost > maxParts()) return false;
-        if (active.size() >= Limits.global.active.get() || !server.fits(Limits.global, cost)) return false;
+        if (!server.fits(Limits.global, cost)) return false;
         Work work = players.get(slot.player);
         if (work != null && !work.fits(Limits.player, cost)) return false;
+        if (corpse) return true;
+        if (active.size() >= Limits.global.active.get()) return false;
         int count = 0;
         for (Slot mob : active.values()) {
             if (mob.player.equals(slot.player) && ++count >= Limits.player.active.get()) return false;
@@ -142,18 +153,29 @@ public final class MobBudget {
         return true;
     }
 
-    static void start(UUID session, Slot slot, int cost) {
-        active.put(session, slot);
+    static void start(UUID session, Slot slot, int cost, boolean corpse) {
+        if (corpse) assemblingCorpses.put(session, slot);
+        else active.put(session, slot);
         server.add(cost);
         players.computeIfAbsent(slot.player, ignored -> new Work()).add(cost);
     }
 
+    public static void retainCorpse(UUID session, LivingEntity mob, BlockPos anchor) {
+        Slot slot = active.remove(session);
+        if (slot == null) slot = assemblingCorpses.remove(session);
+        if (slot != null) Corpses.keep(session, slot, mob, anchor);
+    }
+
     public static void release(UUID session) {
         active.remove(session);
+        assemblingCorpses.remove(session);
+        Corpses.release(session);
     }
 
     static void clear() {
         active.clear();
+        assemblingCorpses.clear();
+        Corpses.clear();
         players.clear();
         server.starts = server.parts = 0;
         cause = null;
