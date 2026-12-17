@@ -15,17 +15,41 @@ neoForge {
     }
 }
 
-// The public source branch predates the published API. Keep the exact Apache release as the base.
-def inputsDir = providers.gradleProperty('upstreamDir').getOrElse('../.ragdoll-qa/upstream')
-def upstream = file(new File(inputsDir, 'sable_player_ragdoll-1.21.1-0.8.1.jar'))
-def modsDir = providers.gradleProperty('modsDir').getOrElse(
-        new File(System.getProperty('user.home'), 'curseforge/minecraft/Instances/CooperativeStarvation/mods').path)
-def digest = MessageDigest.getInstance('SHA-256').digest(upstream.bytes).encodeHex().toString()
-if (!digest.equalsIgnoreCase('52231DE8CF20713040E948EC41C0813D8B1EAB2E7EC327C1FF5DA8BDC3BA33FD')) {
-    throw new GradleException("Unexpected upstream file $upstream")
+repositories {
+    exclusiveContent {
+        forRepository {
+            ivy {
+                name = 'Modrinth'
+                url = 'https://cdn.modrinth.com/data'
+                patternLayout { artifact '[organisation]/versions/[revision]/[module].[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter {
+            includeGroup 'I3mWDgfy'
+            includeGroup 'T9PomCSv'
+        }
+    }
 }
 
-def sable = new File(modsDir, 'sable-neoforge-1.21.1-2.0.6.jar')
+// The public source branch predates the published API. Package the exact Apache release.
+def pinnedMod = { directory, projectId, versionId, name, sha256 ->
+    def release = configurations.detachedConfiguration(dependencies.create("${projectId}:${name}:${versionId}@jar"))
+    def local = providers.gradleProperty(directory).map { new File(file(it), "${name}.jar") }
+    local.orElse(providers.provider { release.singleFile }).map { jarFile ->
+        def digest = MessageDigest.getInstance('SHA-256').digest(jarFile.bytes).encodeHex().toString()
+        if (!digest.equalsIgnoreCase(sha256)) {
+            throw new GradleException("Unexpected SHA-256 for $jarFile")
+        }
+        jarFile
+    }
+}
+
+def upstream = pinnedMod('upstreamDir', 'I3mWDgfy', '7VQ9pGev', 'sable_player_ragdoll-1.21.1-0.8.1',
+        '52231DE8CF20713040E948EC41C0813D8B1EAB2E7EC327C1FF5DA8BDC3BA33FD')
+def sable = pinnedMod('modsDir', 'T9PomCSv', 'fg9dTRz9', 'sable-neoforge-1.21.1-2.0.6',
+        '9C199157843BF953A47DFF625FC5BB41C01A90538D35AD18E6996BBCB8A617C2')
+
 dependencies {
     compileOnly files(upstream, sable)
     // Sable already ships the coordinate transforms used by its renderer.
