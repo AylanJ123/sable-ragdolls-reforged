@@ -30,11 +30,12 @@ public final class MobBudget {
             return level == other.level && area.getChessboardDistance(other.area) <= 1;
         }
 
-        boolean closeTo(Slot other) {
+        boolean closeTo(Slot other, int radius) {
             if (level != other.level) return false;
-            if (origin.distSqr(other.origin) <= 36) return true;
+            int radiusSquared = radius * radius;
+            if (origin.distSqr(other.origin) <= radiusSquared) return true;
             var mob = other.source == null ? null : level.getEntity(other.source);
-            return mob != null && origin.distSqr(mob.blockPosition()) <= 36;
+            return mob != null && origin.distSqr(mob.blockPosition()) <= radiusSquared;
         }
     }
 
@@ -106,10 +107,11 @@ public final class MobBudget {
                 || explosion.hits.getOrDefault(slot.player, 0) >= Limits.player.explosion.get())) return false;
         int own = 0, area = 0, personalArea = 0, requests = 0, packed = 0;
         int limit = Limits.packed.get();
+        int radius = Limits.packedRadius.get();
         if (!corpse) {
             if (active.size() >= Limits.global.active.get()) return false;
             for (Slot other : active.values()) {
-                if (slot.closeTo(other) && ++packed >= limit) return false;
+                if (slot.closeTo(other, radius) && ++packed >= limit) return false;
                 boolean same = slot.player.equals(other.player);
                 if (same && ++own >= Limits.player.active.get()) return false;
                 if (slot.nearby(other)) {
@@ -128,7 +130,7 @@ public final class MobBudget {
                 if (corpse && ++deaths >= Limits.global.corpses.get()) return false;
                 if (corpse && same && ++personalDeaths >= Limits.player.corpses.get()) return false;
             } else if (!corpse) {
-                if (slot.closeTo(other) && ++packed >= limit) return false;
+                if (slot.closeTo(other, radius) && ++packed >= limit) return false;
                 if (slot.nearby(other)) {
                     area++;
                     if (same) personalArea++;
@@ -177,8 +179,9 @@ public final class MobBudget {
         if (active.size() >= Limits.global.active.get()) return false;
         int count = 0, packed = 0;
         int limit = Limits.packed.get();
+        int radius = Limits.packedRadius.get();
         for (Slot mob : active.values()) {
-            if (slot.closeTo(mob) && ++packed >= limit) return false;
+            if (slot.closeTo(mob, radius) && ++packed >= limit) return false;
             if (mob.player.equals(slot.player) && ++count >= Limits.player.active.get()) return false;
         }
         return true;
